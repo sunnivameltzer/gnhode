@@ -1,0 +1,10 @@
+name: graph_ode_transferable
+
+# BASELINE: GraphHNNGeneralTransferable with a per-node VECTOR-FIELD readout
+# instead of a scalar Hamiltonian (src/models/graph_ode_lattice.py). Same
+# features (p and mass on nodes; relative position, distance, k, l0 on edges),
+# same message passing; nothing is conserved by construction. Keep hidden_dim /
+# depth / n_passes equal to the graph_hnn_transferable run it is compared against.
+hidden_dim: 64
+depth: 2
+n_passes: 1

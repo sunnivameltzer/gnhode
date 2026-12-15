@@ -1,0 +1,145 @@
+name: mass_spring_lattice_2d
+
+# Nearest-neighbour mass-spring LATTICE, 2D case (the old mass_spring_grid, with
+# the geometry expressed through `shape` and `spacing`). The same experiment
+# code (experiments/mass_spring_lattice) runs the 3D case from
+# mass_spring_lattice_3d.yaml; only shape/dim differ.
+
+# Whether the spring force is linear (F = -k*(x - x0)) or nonlinear.
+spring_type: nonlinear  # options: linear, nonlinear
+
+# ── Geometry ──────────────────────────────────────────────────────────────────
+# Where the nodes rest and which are connected (experiments/mass_spring_lattice/
+# geometry.py). One block for the single-size path; the bucket path uses the
+# lists geometries_train / geometries_eval below (one bucket per block).
+#   type: regular           nearest-neighbour lattice; shape = [n_x, n_y] nodes per
+#                           axis (node (ix, iy) has flat index ix + n_x * iy, x
+#                           fastest; for the old grid this is flat = col + n_cols*row),
+#                           every rest length = spacing.
+#   type: poisson_delaunay  n_nodes random points in [0, box_x] x [0, box_y] with
+#                           pairwise distance >= min_dist, Delaunay-connected (no
+#                           crossing edges), edges longer than max_edge_factor x the
+#                           median pruned, optional max_degree (mutual k-nearest
+#                           filter; not needed in 2D); rest lengths = sampled edge
+#                           lengths; seed fixes the graph.
+# dim must match the geometry's dimension.
+dim: 2
+geometry:
+  type: regular
+  shape: [3, 3]        # override per run, e.g. data.geometry.shape=[2,3] / [3,3] / [4,3]
+  spacing: 1.0         # neighbour distance = rest length of every spring [m]
+
+# Node masses: a list with one entry per node (len = product of shape), or a
+# single number broadcast to every node. Placeholder when vary_masses is true.
+masses: 1.0
+# One scalar stiffness, broadcast in code to the derived number of springs.
+spring_constant: 10.0
+
+# Heterogeneous masses (Phase 1): if vary_masses is true, each trajectory draws
+# its own per-node masses from [mass_min, mass_max]. Requires a model that takes
+# mass as an input feature (graph_hnn_transferable).
+vary_masses:   false
+mass_min:      1.0
+mass_max:      3.0
+mass_sampling: uniform   # options: uniform, log_uniform
+
+# Strength of the anharmonic term (β) for the nonlinear spring:
+#   V = 1/2 k δ² + 1/4 β δ⁴.  Ignored for linear springs.
+nonlinear_coeff: 1.0
+
+# ── Initial-condition sampling (sample_initial_conditions_lattice) ────────────
+noise_std:    0.1    # std dev of Gaussian noise added to the regular lattice positions
+momentum_min: -0.3   # uniform momentum bounds, applied to every component
+momentum_max:  0.3
+
+# ── Varying geometry (Phase 2) ────────────────────────────────────────────────
+# One "bucket" per geometry block (regular lattices and/or random graphs may be
+# mixed). Training uses geometries_train; geometries_eval are held-out
+# geometries for the transfer evaluation (e.g. train on random graphs, test on
+# the regular 3x3). Keep the box of a random graph comparable to the lattice it
+# should resemble (a 3x3 lattice with spacing 1 spans a 2x2 box).
+vary_sizes:           true   # true = one shared model on geometries_train (mode A or B; the
+                              # graph encoder is size-agnostic). Fully observed geometries (no
+                              # interior under "surface") start from the true IC. No window
+                              # sampling on this path: trajectory_length is the training horizon.
+geometries_train:
+  - {type: poisson_delaunay, n_nodes: 9,  box: [3.0, 3.0], min_dist: 0.85, max_edge_factor: 1.6, seed: 0}
+  - {type: poisson_delaunay, n_nodes: 9,  box: [3.0, 3.0], min_dist: 0.85, max_edge_factor: 1.6, seed: 1}
+  - {type: poisson_delaunay, n_nodes: 12, box: [3.3, 3.9], min_dist: 0.85, max_edge_factor: 1.6, seed: 2}
+  - {type: poisson_delaunay, n_nodes: 12, box: [3.3, 3.9], min_dist: 0.85, max_edge_factor: 1.6, seed: 3}
+  - {type: poisson_delaunay, n_nodes: 16, box: [4.2, 4.2], min_dist: 0.85, max_edge_factor: 1.6, seed: 4}
+  - {type: poisson_delaunay, n_nodes: 16, box: [4.2, 4.2], min_dist: 0.85, max_edge_factor: 1.6, seed: 5}
+  - {type: poisson_delaunay, n_nodes: 20, box: [4.8, 4.8], min_dist: 0.85, max_edge_factor: 1.6, seed: 6}
+  - {type: poisson_delaunay, n_nodes: 20, box: [4.8, 4.8], min_dist: 0.85, max_edge_factor: 1.6, seed: 7}
+  - {type: regular, shape: [3, 3], spacing: 1.0}
+  - {type: regular, shape: [4, 4], spacing: 1.0}
+  - {type: regular, shape: [5, 5], spacing: 1.0}
+  - {type: regular, shape: [6, 6], spacing: 1.0}
+geometries_eval:
+  - {type: poisson_delaunay, n_nodes: 9,  box: [3.0, 3.0], min_dist: 0.85, max_edge_factor: 1.6, seed: 10}
+  - {type: poisson_delaunay, n_nodes: 16, box: [4.2, 4.2], min_dist: 0.85, max_edge_factor: 1.6, seed: 11}
+  - {type: poisson_delaunay, n_nodes: 20, box: [4.8, 4.8], min_dist: 0.85, max_edge_factor: 1.6, seed: 12}
+  - {type: poisson_delaunay, n_nodes: 25, box: [5.5, 5.5], min_dist: 0.85, max_edge_factor: 1.6, seed: 13}
+  - {type: poisson_delaunay, n_nodes: 36, box: [6.8, 6.8], min_dist: 0.85, max_edge_factor: 1.6, seed: 14}
+  - {type: poisson_delaunay, n_nodes: 49, box: [8.1, 8.1], min_dist: 0.85, max_edge_factor: 1.6, seed: 15}
+  - {type: poisson_delaunay, n_nodes: 64, box: [9.3, 9.3], min_dist: 0.85, max_edge_factor: 1.6, seed: 16}
+
+N_per_size: 2000
+
+# ── Data generation ───────────────────────────────────────────────────────────
+N_ic:              15000  # independent initial conditions (single-size path)
+trajectory_length: 1.0    # GENERATION time span [s] when window_sampling is on (else the training horizon)
+trajectory_steps:  101    # time steps (dt = trajectory_length / (trajectory_steps - 1) = 0.01 s)
+train_fraction:    0.85
+
+# ── Window sampling (single-size path only) ───────────────────────────────────
+# As in the pendulum: generate LONGER trajectories (trajectory_length/steps above)
+# and train on random sub-windows of window_steps cut from them, starting no
+# earlier than offset_min (a burn-in). The windows then sample the on-trajectory
+# distribution of states — spatially correlated displacements that the dynamics
+# actually visit — instead of the rest-lattice-plus-iid-noise release states,
+# which neither the displacement prior nor the encoder can do much with at t=0.
+# With window_sampling true, curriculum_fractions apply to window_steps and
+# history_steps must fit inside the first stage of the WINDOW. Energy diversity
+# still comes from N_ic (energy is constant along a trajectory).
+# Non-overlapping windows need (trajectory_steps - offset_min) // n_windows_per_ic
+# >= window_steps. (vary_sizes: true + window_sampling: true errors, as in the pendulum.)
+window_sampling:   false
+window_steps:      101    # W: training-window length in steps (1 s at dt = 0.01)
+n_windows_per_ic:  2      # windows cut from each generated trajectory
+offset_min:        100    # earliest window start (1 s burn-in)
+allow_overlap:     false  # false = disjoint windows (one per time-bin); true = may overlap
+
+# Partial observation on the varying-size / bucket path (mode A: only the loss is
+# masked, the rollout is seeded with the true full IC). observed_masses "surface"
+# below applies per shape (shapes without an interior are fully observed);
+# observed_masses "None" falls back to hide_fraction: the fraction of nodes hidden
+# at random per shape (0.0 = fully observed). A node LIST is refused on this path.
+hide_fraction: 0.0
+
+# Observability: "None" = fully observed; a list of NODE (flat) indices
+# (single-geometry path only); or "surface" = every node on the boundary of the
+# convex hull of the rest positions (regular 3x3: hides the centre node 4; 3x4:
+# nodes 4 and 7; 2x3 has no interior, so "surface" is fully observed and train.py
+# falls back to mode A; random graph: the outer nodes). On the bucket path
+# "surface" and "None" are honoured per geometry; a list is single-geometry only.
+observed_masses: "surface"
+# With "surface": cap the number of hidden nodes to the hide_max MOST interior
+# ones (the rest of the interior is observed too). A random 9-node graph
+# typically has 2-4 interior nodes; hide_max: 1 hides only the most central.
+# A float in (0, 1) is instead a FRACTION of the total node count, rounded to the
+# nearest integer with a floor of 1 (0.15 -> 1 of 9, 2 of 12, 3 of 20), so larger
+# graphs hide more nodes. Remove / set to null to hide the whole interior.
+hide_max: 0.15
+# Which interior nodes hide_max picks: "sorted" = the hide_max MOST interior nodes
+# (adjacent to each other for hide_max > 1); "random" = hide_max interior nodes drawn
+# at random, reproducibly from hide_seed + the geometry tag (same hidden set at
+# training and evaluation; different per geometry). Ignored without hide_max.
+hide_select: "random"
+hide_seed: 0
+
+# Ground-truth integration tolerances (data generation AND the notebooks' truth
+# rollout), far tighter than the training rollout's cfg.training.rtol/atol.
+data_rtol:      1.0e-9
+data_atol:      1.0e-9
+data_max_steps: 16384

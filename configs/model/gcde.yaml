@@ -1,0 +1,28 @@
+name: gcde
+
+# BASELINE: graph-convolutional neural ODE of Poli et al. (2019), "Graph Neural
+# Ordinary Differential Equations" (src/models/gcde.py). A stack of Kipf-Welling
+# graph convolutions (degree-normalised neighbour sum, self-loops, no edge
+# features) used directly as the vector field dX/dt = GCN(X) on the per-node state
+# [q, p]. Integrated by direct_vector_field; works on any graph size, with the
+# encoder (mode B) and on the bucket path like every other model.
+#
+# Size. The paper's multi-agent trajectory model (Sec. 4.2, 10 particles) uses
+#   n_layers: 3, hidden_dim: 16      (layer widths 4-16-16-4 for their 4-dim state)
+# -> set these two to reproduce the published size, or widen (e.g. hidden_dim 128)
+# to match the capacity of the graph HNN it is compared against. n_layers counts
+# every graph convolution including the linear output layer.
+hidden_dim: 16
+n_layers: 3
+
+# physical_features: false = as published (identical particles, state only);
+# true = also give every node the physical parameters the Hamiltonian graph
+# models get (pendulum: mass, m_cumul, length, gravity; spring systems: mass).
+# Per-EDGE parameters (rod lengths on edges, spring constants, rest lengths) have
+# no place in a GCN. Without m_cumul the pendulum model is exactly invariant
+# under reversing the chain (same floor the HNN had before m_cumul).
+physical_features: false
+
+# Momentum inputs divided by the training std of p (data preprocessing, same as
+# the other models), p_dot output multiplied by it.
+scale_momentum_input: true

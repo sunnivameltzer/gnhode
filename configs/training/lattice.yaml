@@ -1,0 +1,144 @@
+# Training config for the mass-spring LATTICE experiments (select with `training=lattice`).
+# A copy of default.yaml with the mode-B settings the lattice needs: spring-system
+# graph encoder + the lattice displacement prior. Everything else as default.yaml.
+# Epochs per curriculum stage: a single number (same for every stage) or a list
+# with ONE entry per stage, e.g. [30, 30, 50, 80, 150] to spend most of the budget on
+# the long-horizon stages (the short early stages converge in ~25 epochs). A list must
+# match the number of stages (= distinct curriculum_fractions, with 1.0 always included).
+epochs: [50, 150, 300]
+batch_size: 64
+lr: 0.001            # base (initial) learning rate
+
+# Gradient clipping: clip the global grad norm before each Adam update. Prevents
+# the learned Hamiltonian's field from blowing up (which makes rollouts stiff /
+# unintegrable → max-steps solver errors). Set to null or 0 to disable.
+grad_clip_norm: 10.0
+
+# Per-column loss normalisation. "column_std": every observed column's residual is
+# divided by that column's TRAINING-set std (computed once on the full training
+# windows), so each column contributes on the same scale and the loss reads
+# "1.0 = as good as predicting the mean". Without it the plain MSE is dominated by
+# the high-variance columns (triple pendulum: momenta carry ~97% of the loss, angles
+# ~3%, so the theta-dynamics dH/dp were barely supervised). "none" = original plain
+# MSE. The scales are saved in the run's losses file under "col_scale".
+loss_normalization: column_std   # options: none, column_std
+
+# Solver tolerances/step-cap for the MODEL rollout during TRAINING only (data
+# generation and evaluation keep the tight defaults in integrate_vector_field).
+# NOTE: these keys must be named rollout_* — that's what train.py reads.
+rtol: 1.0e-3
+atol: 1.0e-5
+max_steps: 16384
+
+# ODE solver for the MODEL rollout during TRAINING (data-gen and eval stay on the
+# default Tsit5 in integrate_vector_field). "tsit5" = explicit RK (cheap, non-stiff);
+# "kvaerno5" = implicit (better for stiff fields, more expensive per step).
+integrator: tsit5          # options: "tsit5", "kvaerno5"
+
+# Learning-rate schedule passed to the optimizer.
+# Set the whole block to `null` to use a constant learning rate instead.
+lr_schedule:
+  type: exponential_decay   # options: exponential_decay, step_decay
+  decay_rate: 0.95          # multiplicative decay factor
+  decay_epochs: 10          # apply the decay every this many epochs
+
+# Rollout-horizon curriculum: train on increasing fractions of trajectory_steps,
+# warm-starting each stage from the previous one. Each stage runs for `epochs` epochs.
+# Fractions are of cfg.data.trajectory_steps, so they stay correct if you change
+# the trajectory length. Use [1.0] for a single full-horizon stage (no curriculum).
+curriculum_fractions: [0.5, 0.75, 1.0]
+
+print_every: 10
+
+# Angle-aware loss: for systems with PERIODIC coordinates (the pendulum's angles),
+# wrap each angle's loss residual onto (-pi, pi] so a swing past +-pi is not
+# miscounted as a ~2*pi error. Only experiments that pass angle indices use this
+# (the pendulum train.py); the mass-spring chain/grid ignore it entirely, since
+# their positions are not periodic. Set false to ablate (plain MSE).
+angle_aware_loss: true
+
+# ── Mode B: reconstruct hidden-node initial conditions with an encoder ─────────
+# When use_encoder is true, the rollout is no longer seeded with the true hidden
+# state. Observed nodes keep their true t=0 values; hidden nodes' t=0 values are
+# predicted by a HiddenICEncoder from the first `history_steps` observed timesteps.
+# Requires data.observed_masses to be set (there must be hidden nodes). K must fit
+# inside the shortest curriculum stage: history_steps <= curriculum_fractions[0] * trajectory_steps.
+use_encoder: true
+history_steps: 40           # K: number of initial observed timesteps fed to the encoder
+encoder_hidden_dim: 64
+encoder_depth: 2
+# Encoder architecture:
+#   "mlp"            -> flat MLP, input/output sizes locked to the trained system size.
+#   "graph"          -> message-passing encoder; size-agnostic (train one size, run
+#                       another). Spring systems (chain/grid) ONLY: it reads
+#                       spring_constants/rest_lengths, which the pendulum lacks.
+#   "graph_lattice"  -> GraphICEncoder with the HNN's feature split: momenta on the
+#                       nodes, RELATIVE positions (and distances) on the edges, so
+#                       the encoder is translation-invariant and never sees the
+#                       absolute lattice position. Outputs a correction to the IC
+#                       prior, so it requires use_ic_prior: true. Spring systems only.
+#   "graph_pendulum" -> message-passing encoder for the pendulum (rod lengths and
+#                       cumulative mass as features, momenta scaled by the HNN's
+#                       p_scale); size-agnostic. Use this for pendulum mode B.
+# encoder_n_passes applies only to the graph encoder: message-passing rounds. A
+# hidden node d hops from the nearest observed node needs encoder_n_passes >= d
+# (interspersed patterns need ~1-2; a contiguous hidden block of depth d needs >= d).
+encoder_type: graph_lattice  # spring-system graph encoder, relative positions on the edges ("graph" = absolute [q, p] on the nodes)
+encoder_n_passes: 2
+
+# Conditioning of the lattice encoder (encoder_type graph_lattice only; the same
+# package that fixed the pendulum encoder, as separate flags so each can be
+# ablated). All false = the plain GraphICEncoder behaviour, under which the
+# encoder output was numerically constant across samples on the lattice.
+#   encoder_unit_gain_init    Xavier init + zero biases + tanh in every MLP (vs
+#                             Equinox default + softplus, ~20x signal loss per MLP)
+#   encoder_layernorm         pre-norm LayerNorm on the message-passing streams
+#   encoder_zero_init_readout readout last layer zeroed: every sample starts
+#                             exactly at the IC prior
+#   encoder_scaled_inputs     O(1), physics-centred inputs: p / p_scale, edge
+#                             vector / rest length, spring extension / q_scale
+#                             (q_scale, p_scale = training-set stds, saved in
+#                             the checkpoint)
+encoder_unit_gain_init:    true
+encoder_layernorm:         true
+encoder_zero_init_readout: true
+encoder_scaled_inputs:     true
+
+# Physics prior for the encoder (mode B only): seed hidden positions from a linear
+# interpolation of the observed neighbours (encoder learns a correction). Set false
+# to ABLATE the prior — the encoder must then predict the hidden IC from scratch.
+use_ic_prior: true           # lattice: rest position + mean displacement of observed neighbours
+
+# Optimizer/LR across curriculum stages. false (default) = ONE optimizer + schedule
+# spanning the whole run, with Adam moments and the LR-schedule step carried across
+# stages (no hot LR/moment reset at each stage boundary). true = rebuild a fresh
+# optimizer + schedule at every stage (previous behaviour), for A/B comparison.
+reset_optimizer_per_stage: false
+
+# ── Failed-rollout safeguard (bucket path only, i.e. data.vary_sizes: true) ───────
+# false (default): a training rollout the ODE solver cannot finish (max_steps reached,
+# stiff or diverging learned field -- typically one encoder-seeded state far off the
+# data in mode B) raises and aborts the whole run.
+# true: the training integrator does not raise (diffrax throw=False); trajectories that
+# fail to integrate are excluded from that step's loss (no loss, no gradient from them),
+# validation averages over the successful trajectories, and the counts are logged per
+# epoch ("dropped_train", "dropped_val"; "skipped_steps" = optimizer steps skipped because
+# the backward pass through a failed solve was non-finite). Has NO effect on a run in
+# which every rollout integrates, so finished runs need not be redone. Report the
+# dropped fraction; if it is more than a fraction of a percent, the model -- not the
+# safeguard -- is the problem.
+drop_failed_rollouts: false
+
+# ── Multiple shooting with amortised initial states (mode B; src/multiple_shooting.py) ──
+# enabled: every training trajectory is generated as n_windows consecutive windows of the
+# usual length (trajectory_steps, shared boundary step). Each window is seeded as usual
+# (true observed nodes + encoder-reconstructed hidden nodes from its own first history_steps)
+# and rolled out separately; the loss adds continuity_weight * normalised mismatch between
+# the end of window k and the seeded start of window k+1 on ALL nodes -- a direct consistency
+# signal for the hidden-node dynamics. Active in curriculum stages that cover the full window.
+# NOTE for mode A: the seeded starts then contain the TRUE hidden state, so the continuity term
+# would supervise hidden-node rollouts with ground truth -- a different protocol; use mode B.
+multiple_shooting:
+  enabled: false
+  n_windows: 4          # K windows per trajectory (data = K*(trajectory_steps-1)+1 steps)
+  continuity_weight: 1.0

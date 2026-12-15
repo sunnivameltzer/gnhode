@@ -1,0 +1,6 @@
+name: graph_hnn_transferable
+
+# Model architecture
+hidden_dim: 64
+depth: 2
+n_passes: 0

@@ -1,0 +1,10 @@
+defaults:
+  - _self_
+  - data: mass_spring_lattice_2d   # options: pendulum, mass_spring_lattice_2d, mass_spring_lattice_3d
+  - model: graph_hnn_transferable  # Hamiltonian: graph_hnn_transferable (lattice), graph_hnn_pendulum (pendulum);
+                                   # baselines: graph_ode_transferable, graph_ode_pendulum, gcde 
+  - training: lattice              # for pendulum experiments, use 'default' 
+
+
+seed: 123
+output_dir: outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}_${model.name}_${data.name}

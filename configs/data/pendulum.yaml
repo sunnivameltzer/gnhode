@@ -1,0 +1,125 @@
+name: pendulum
+
+# Planar N-pendulum: a chain of rigid, massless rods with a point bob at each
+# joint, swinging in a vertical plane under gravity. ONE angle per joint, measured
+# from the downward vertical (theta = 0 == hanging straight down == stable rest).
+# The dynamics are NON-SEPARABLE (H = 1/2 p^T M(theta)^-1 p + V(theta)): the mass
+# matrix M(theta) couples every joint to every other, which is exactly why this
+# system needs a message-passing model.
+#
+# Like the chain config, this feeds TWO code paths selected by `vary_sizes`:
+#   vary_sizes: false -> single fixed-size pendulum    (main() in train.py)
+#   vary_sizes: true  -> mix of pendulum sizes/buckets (run_varying_sizes)
+# Keys used on only one path are tagged [single] or [buckets]; untagged = both.
+
+# ── Physics [both] ───────────────────────────────────────────────────────────
+dim:      1        # one scalar angle per joint (planar). true_hamiltonian requires dim == 1.
+gravity:  9.81     # g [m/s^2]. With lengths ~1 this sets the timescale (small-swing period ~ 2*pi*sqrt(l/g) ~ 2 s).
+
+# ── Graph size(s) [both] — `vary_sizes` selects the path ─────────────────────
+# Defaults = the TRIPLE-pendulum experiment (single path). The size-transfer
+# experiment overrides: vary_sizes=true n_nodes_train=[2,4] n_nodes_eval=[2,3,4,5]
+# vary_masses=true vary_lengths=true trajectory_length=1.0 trajectory_steps=101
+# window_sampling=false (see experiments/pendulum/README or the production commands).
+vary_sizes:     false
+n_nodes_train: [3]
+n_nodes_eval:  [3]        # [buckets] held-out sizes for transfer eval
+N_per_size:     15000    # [buckets] trajectories generated per size
+# Partial observation [buckets], two options (observed_masses_per_size wins when set):
+#  - observed_masses_per_size: explicit OBSERVED joint indices per size, same
+#    convention as the single-size observed_masses below. A size with no entry (or
+#    "None") is fully observed. Use this to hide the SAME joint at every size, e.g.
+#      observed_masses_per_size: {2: [0], 4: [0, 1, 3], 5: [0, 1, 3, 4]}
+#    hides joint 1 of the double pendulum and joint 2 of the 4- and 5-pendulum.
+#    Applies to n_nodes_train AND n_nodes_eval buckets.
+#  - hide_fraction: round(hide_fraction * n) joints hidden at RANDOM per size
+#    (always keeps >= 2 observed, so it cannot hide 1 of 2). 0.0 = fully observed.
+observed_masses_per_size:   # size-transfer experiment: one hidden joint per size
+  2: [1]
+  3: [0, 2]
+  4: [0, 2, 3]
+  5: [0, 2, 3, 4]
+hide_fraction:  0.0
+
+# ── Per-joint physical parameters [both] ─────────────────────────────────────
+# `masses` and `lengths` must each have length n_nodes_train[0] on the single path.
+# (On the bucket path the sizes vary, so pass masses/lengths per bucket in code, or
+#  keep them uniform.)
+masses:   [1.0, 1.0, 1.0]   # bob mass at each joint
+lengths:  [1.0, 1.0, 1.0]   # rod length at each joint
+
+# ── Heterogeneous masses [both] ──────────────────────────────────────────────
+# Mirror of the chain: if vary_masses is true, each trajectory draws its own
+# per-joint masses from [mass_min, mass_max] (src.sampling.sample_masses; the
+# pendulum graph model and encoder read mass / m_cumul as node features). The IC
+# sampler then builds each trajectory's momenta p = M(θ) θ̇ with ITS OWN masses.
+# Off -> the `masses` list above is used for every trajectory.
+vary_masses:   false
+mass_min:      0.7
+mass_max:      1.4
+mass_sampling: uniform   # options: uniform, log_uniform
+
+# ── Heterogeneous rod lengths [both] ─────────────────────────────────────────
+# Same mechanism for the geometry: if vary_lengths is true, each trajectory draws
+# its own per-joint rod lengths from [length_min, length_max]
+# (src.sampling.sample_lengths; every rod independently). Lengths set the
+# timescale (small-swing period ∝ sqrt(l/g)) and the momentum scale (p ∝ m l²), so
+# keep the range moderate at first and prefer log_uniform once it spans > ~2x.
+# Off -> the `lengths` list above is used for every trajectory.
+vary_lengths:    false
+length_min:      0.7
+length_max:      1.4
+length_sampling: uniform   # options: uniform, log_uniform
+
+# ── Single fixed-size pendulum [single] (used when vary_sizes: false) ─────────
+N_ic:            15000    # number of independent initial conditions (= trajectories)
+# Which JOINT indices to observe (both theta and p of each). "None" = fully
+# observed. Expanded to flat state indices in code (mass_indices_to_state_indices).
+# For the triple later, e.g. [0, 2] observes 2 of 3 joints.
+observed_masses: [0, 2]
+
+# Per-JOINT loss weights [single] (used when vary_sizes: false). "None" = unweighted
+# (every observed joint counts equally). Otherwise a list of length n_nodes_train[0],
+# indexed by absolute joint id: joint i's weight scales BOTH its theta and p loss.
+# The loss is normalised by the sum of weights, so only the RATIOS matter (e.g.
+# [1.0, 2.0] makes joint 1 count twice as much as joint 0). Weights on HIDDEN
+# (unobserved) joints are ignored (a warning is emitted for a non-neutral one).
+# NOTE: only honored on the single-size path; setting it with vary_sizes: true errors.
+node_weights: "None"
+
+# ── Initial-condition sampling [both] ────────────────────────────────────────
+# Release angles and angular velocities are drawn uniformly from these ranges,
+# then converted to conjugate momenta p = M(theta)*thetadot in sample_ic.py.
+# START SMALL: modest angles, released from rest (thetadot 0..0) -> near-regular,
+# easy-to-fit motion. Widen thetadot_* (and the angle range) later to inject more
+# energy and drive the system into chaos.
+angle_min:    -1.0   # [rad]  (~ -86 deg)
+angle_max:     1.0   # [rad]  (~ +86 deg)
+thetadot_min:  -1.0   # [rad/s]
+thetadot_max:  1.0   # [rad/s]  (== thetadot_min -> released from rest)
+
+# ── Data generation / integration [both] ─────────────────────────────────────
+trajectory_length: 5.0     # simulation time span [s] (~2-3 small-swing periods)
+trajectory_steps:  501     # time steps (dt = length / (steps - 1) = 0.05 s)
+train_fraction:    0.85    # fraction of trajectories for training (rest = validation)
+# Ground-truth integration tolerances. Chaotic pendulums amplify integration
+# error, so keep these TIGHT for the true-data solver (read by pendulum train.py).
+data_rtol:      1.0e-9
+data_atol:      1.0e-9
+data_max_steps: 16384
+
+# ── Window sampling [single] ─────────────────────────────────────────────────
+# Train on random sub-windows cut from the (longer) generated trajectories instead
+# of the full trajectory from t=0. This samples the on-trajectory (invariant)
+# distribution — the states rollouts actually visit — while letting the training
+# horizon (window_steps) stay short and the GENERATION trajectory
+# (trajectory_length/trajectory_steps above) stay long. Energy diversity still
+# comes from N_ic (energy is constant along each trajectory).
+# NOTE: when window_sampling: true, trajectory_steps is the GENERATION length and
+# curriculum_fractions apply to window_steps. Single-size path only for now
+# (vary_sizes: true + window_sampling: true errors).
+window_sampling:   true    # false -> old behaviour (full trajectory from t=0)
+window_steps:      101      # W: training-window length in steps (<= trajectory_steps - offset_min)
+n_windows_per_ic:  3       # windows cut from each generated trajectory
+offset_min:        100       # earliest allowed window start (burn-in floor; 0 = anywhere that fits)
+allow_overlap:     false   # only if n_windows_per_ic > 1: false = disjoint windows (one per time-bin); true = may overlap

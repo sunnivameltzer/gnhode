@@ -1,0 +1,29 @@
+name: graph_hnn_pendulum
+
+# Model architecture
+hidden_dim: 128
+depth: 2
+# Message-passing rounds. MUST be >= 1 (the pendulum H is non-separable, so a
+# purely per-element energy cannot represent the joint coupling). Use >= n_nodes-1
+# to reach the full dense coupling: 1 is enough for the double pendulum, but bump
+# this to >= 2 for the triple and higher.
+n_passes: 2
+
+# Momentum input scaling. true: the model divides the conjugate momenta by the
+# training-set std of p before the node encoder (stored in the checkpoint as
+# model.p_scale, so eval picks it up automatically). Puts p (std ~2 for the triple
+# pendulum, up to ~6) on the O(1) footing of sin/cos; Hamilton's equations are
+# unaffected because H is still differentiated w.r.t. the unscaled p.
+# false: p enters raw (original behaviour).
+scale_momentum_input: true
+
+# Cumulative hanging mass m_cumul_i = sum_{j>=i} m_j as an extra node feature (and
+# m_cumul of the lower joint as an extra edge feature). Without it the node/edge
+# features are identical along a homogeneous chain, so the learned H is forced to be
+# symmetric under reversing the chain -- which the pendulum is not (joint 0 carries
+# all bobs below it). That symmetry capped the fit at the reversal-symmetrised H
+# (potential block ~39% off, kinetic block ~21% off, floor ~0.0074 at 8 steps;
+# diagnosed 2026-09-22). m_cumul is the coefficient in both V and M(theta), is
+# computed from the known masses, and transfers across sizes.
+# Set false only to load checkpoints trained before this change.
+use_cumulative_mass: true

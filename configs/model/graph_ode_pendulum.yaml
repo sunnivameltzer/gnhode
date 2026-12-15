@@ -1,0 +1,20 @@
+name: graph_ode_pendulum
+
+# BASELINE: GraphHNNPendulum with a per-node VECTOR-FIELD readout instead of a
+# scalar Hamiltonian (src/models/graph_ode_pendulum.py). Same features, same
+# message passing, same capacity; nothing is conserved by construction. Keep
+# hidden_dim / depth / n_passes equal to the graph_hnn_pendulum run it is compared
+# against (configs/model/graph_hnn_pendulum.yaml) so that the only difference is
+# the Hamiltonian structure.
+hidden_dim: 128
+depth: 2
+n_passes: 2
+
+# Same meaning as for graph_hnn_pendulum (momentum inputs divided by the training
+# std of p, stored in the checkpoint). The p_dot OUTPUT is multiplied by the same
+# scale so both output halves are O(1) for the network.
+scale_momentum_input: true
+
+# Same meaning as for graph_hnn_pendulum (cumulative hanging mass as node/edge
+# feature; breaks the chain-reversal symmetry).
+use_cumulative_mass: true
