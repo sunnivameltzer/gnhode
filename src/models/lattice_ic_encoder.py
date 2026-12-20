@@ -51,7 +51,7 @@ class LatticeGraphICEncoder(eqx.Module):
 
     Conditioning options (all default False = the plain GraphICEncoder behaviour,
     which on the lattice produced an encoder whose output was numerically constant
-    across samples; see lattice_status_2026-10-07.md section 3). They are the
+    across samples). They are the
     package that fixed the pendulum encoder (PendulumGraphICEncoder), as separate
     flags so each can be ablated:
       unit_gain_init    Xavier weights, zero biases and tanh in every MLP

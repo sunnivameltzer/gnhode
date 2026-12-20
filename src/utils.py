@@ -13,22 +13,18 @@ import rootutils
 
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
 
-from src.models.graph_hnn_separable import GraphHNNSeparable
-from src.models.graph_hnn_general import GraphHNNGeneral
 from src.models.graph_hnn_general_transferable import GraphHNNGeneralTransferable
 from src.models.graph_hnn_pendulum import GraphHNNPendulum
-from src.models.graph_hnn_pendulum_v2 import GraphHNNPendulumV2
 from src.models.graph_ode_pendulum import GraphODEPendulum
 from src.models.graph_ode_lattice import GraphODETransferable
 from src.models.gcde import GCDE
-from src.models.nhode import NHODE
 
 from src.models.ic_encoder import HiddenICEncoder, GraphICEncoder
 from src.models.learned_ic_model_wrapper import LearnedICModelWrapper
 from src.models.lattice_ic_encoder import LatticeGraphICEncoder
 from src.models.pendulum_ic_encoder import PendulumGraphICEncoder
 from src.io import save_model, save_losses
-from src.integration import nhgnn_vector_field, nhgnn_vector_field_mass_spring, direct_vector_field
+from src.integration import nhgnn_vector_field, direct_vector_field
 
 
 def build_model(cfg, key, observed_indices=None, hidden_indices=None, p_scale=1.0, q_scale=1.0):
@@ -53,17 +49,7 @@ def build_model(cfg, key, observed_indices=None, hidden_indices=None, p_scale=1.
     """
     def _build_dynamics_model(k):
         name = cfg.model.name
-        if name == "graph_hnn_general":
-            return GraphHNNGeneral(
-                key=k, input_dim=int(cfg.data.dim), hidden_dim=int(cfg.model.hidden_dim),
-                depth=int(cfg.model.depth), n_passes=int(cfg.model.n_passes),
-            )
-        elif name == "graph_hnn_separable":
-            return GraphHNNSeparable(
-                key=k, input_dim=int(cfg.data.dim), hidden_dim=int(cfg.model.hidden_dim),
-                depth=int(cfg.model.depth),
-            )
-        elif name == "graph_hnn_transferable":
+        if name == "graph_hnn_transferable":
             return GraphHNNGeneralTransferable(
                 key=k, input_dim=int(cfg.data.dim), hidden_dim=int(cfg.model.hidden_dim),
                 depth=int(cfg.model.depth), n_passes=int(cfg.model.n_passes),
@@ -77,29 +63,6 @@ def build_model(cfg, key, observed_indices=None, hidden_indices=None, p_scale=1.
                 # its saved config (the yaml sets it true), so a missing key means a
                 # pre-change checkpoint with the smaller encoder input layers.
                 use_cumulative_mass=bool(cfg.model.get("use_cumulative_mass", False)),
-            )
-        elif name == "graph_hnn_pendulum_v2":
-            return GraphHNNPendulumV2(
-                key=k, input_dim=int(cfg.data.dim), hidden_dim=int(cfg.model.hidden_dim),
-                depth=int(cfg.model.depth), n_passes=int(cfg.model.n_passes),
-                p_scale=float(p_scale),
-                # Default False when the key is ABSENT: every run since 2026-09-22 has it in
-                # its saved config (the yaml sets it true), so a missing key means a
-                # pre-change checkpoint with the smaller encoder input layers.
-                use_cumulative_mass=bool(cfg.model.get("use_cumulative_mass", False)),
-            )
-        elif name == "nhode":
-            # NHODE baseline (src/models/nhode.py): one MLP H(y) on the flattened state,
-            # tied to the single trained size (2 * n_nodes * dim inputs).
-            if bool(cfg.data.get("vary_sizes", False)):
-                raise ValueError("model 'nhode' is tied to one system size; it needs data.vary_sizes: false")
-            sizes = [int(n) for n in cfg.data.n_nodes_train]
-            if len(sizes) != 1:
-                raise ValueError(f"model 'nhode' needs exactly one entry in data.n_nodes_train, got {sizes}")
-            return NHODE(
-                key=k, state_dim=2 * sizes[0] * int(cfg.data.dim), hidden_dim=int(cfg.model.hidden_dim),
-                depth=int(cfg.model.depth), input_features=str(cfg.model.get("input_features", "raw")),
-                p_scale=float(p_scale),
             )
         # ── Non-Hamiltonian baselines (direct vector field, see integration.direct_vector_field) ──
         elif name == "graph_ode_pendulum":
@@ -203,15 +166,10 @@ def build_model(cfg, key, observed_indices=None, hidden_indices=None, p_scale=1.
 # should use these two helpers instead of hard-coding a field function, so that a
 # new model only needs an entry here (plus its build_model branch above).
 # Value = which Hamiltonian field integrates the model: "params" for models called
-# as model(y, params) (all current ones), "connectivity" for the archived chain/grid
-# models called as model(y, params.connectivity).
+# as model(y, params) (all current ones)
 _HAMILTONIAN_MODELS = {
-    "graph_hnn_general":      "connectivity",   # archived (experiments/_archive)
-    "graph_hnn_separable":    "connectivity",   # archived (experiments/_archive)
     "graph_hnn_transferable": "params",
     "graph_hnn_pendulum":     "params",
-    "graph_hnn_pendulum_v2":  "params",
-    "nhode":                  "params",   # NHODE baseline (MLP H on the flattened state)
 }
 _DIRECT_MODELS = ("graph_ode_pendulum", "graph_ode_transferable", "gcde")
 
@@ -235,8 +193,7 @@ def vector_field_for_model(name):
     name = str(name)
     if not is_hamiltonian_model(name):
         return direct_vector_field
-    return {"params": nhgnn_vector_field,
-            "connectivity": nhgnn_vector_field_mass_spring}[_HAMILTONIAN_MODELS[name]]
+    return {"params": nhgnn_vector_field}[_HAMILTONIAN_MODELS[name]]
 
 
 def epochs_setting(cfg):

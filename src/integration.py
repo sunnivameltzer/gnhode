@@ -114,27 +114,6 @@ def nhgnn_vector_field(t: float, y: jnp.ndarray, args) -> jnp.ndarray:
     return jnp.concatenate([dqdt, dpdt])
 
 
-# Former per-system names (identical bodies); kept as aliases so older notebooks
-# and the archived chain/grid scripts still import. New code: nhgnn_vector_field.
-nhgnn_vector_field_transferable = nhgnn_vector_field
-nhgnn_vector_field_pendulum     = nhgnn_vector_field
-
-
-def nhgnn_vector_field_mass_spring(t: float, y: jnp.ndarray, args) -> jnp.ndarray:
-    """
-    Hamilton's equations for the ORIGINAL chain/grid models (GraphHNNGeneral,
-    GraphHNNSeparable), which are called as ``model(y, params.connectivity)``
-    rather than ``model(y, params)``. Only those two (archived) models need it;
-    every current model uses ``nhgnn_vector_field`` above.
-    """
-    model, params = args
-    split = y.shape[0] // 2
-    dHdy = jax.grad(lambda y: model(y, params.connectivity))(y)
-    dqdt =  dHdy[split:]
-    dpdt = -dHdy[:split]
-    return jnp.concatenate([dqdt, dpdt])
-
-
 def direct_vector_field(t: float, y: jnp.ndarray, args) -> jnp.ndarray:
     """
     Learned vector field WITHOUT Hamiltonian structure (baselines).

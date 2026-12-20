@@ -50,8 +50,7 @@ print_every: 10
 # Angle-aware loss: for systems with PERIODIC coordinates (the pendulum's angles),
 # wrap each angle's loss residual onto (-pi, pi] so a swing past +-pi is not
 # miscounted as a ~2*pi error. Only experiments that pass angle indices use this
-# (the pendulum train.py); the mass-spring chain/grid ignore it entirely, since
-# their positions are not periodic. Set false to ablate (plain MSE).
+# (the pendulum train.py). Set false to ablate (plain MSE).
 angle_aware_loss: true
 
 # ── Mode B: reconstruct hidden-node initial conditions with an encoder ─────────

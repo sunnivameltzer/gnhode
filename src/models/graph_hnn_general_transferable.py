@@ -5,59 +5,56 @@ import equinox as eqx
 
 class GraphHNNGeneralTransferable(eqx.Module):
     """
-    Graph Hamiltonian Neural Network — non-separable (message-passing) variant that
-    is heterogeneous (handles different masses) and size-transferable (handles different number of nodes).
+    Graph neural network that learns the Hamiltonian of a mass-spring lattice
+    (the GNHODE model for the lattice experiments; config name
+    ``graph_hnn_transferable``).
 
-    This model keeps the encode-process-decode graph
-    network of ``GraphHNNGeneral`` (Battaglia et al. 2018; Sanchez-Gonzalez et al.
-    2019) — so H can depend on q and p jointly through message passing — but makes
-    two changes that matter for training across systems:
+    The model is an encode-process-decode graph network (Battaglia et al. 2018;
+    Sanchez-Gonzalez et al. 2019) that returns a scalar energy H(q, p). The
+    dynamics are obtained by differentiating H (Hamilton's equations), so the
+    learned energy is conserved along exact solutions. Two design choices make
+    one set of weights usable for different lattices:
 
-    1. Per-element physical parameters as input features.
-         node encoder receives  [p_i, m_i]                (mass per node)
+    1. Physical parameters are input features.
+         node encoder receives  [p_i, m_i]                    (mass per node)
          edge encoder receives  [Δq_ij, ‖Δq_ij‖, k_e, l0_e]   (stiffness, rest length per edge)
-       A single shared node/edge function can then represent different masses and
-       springs, because the distinguishing parameters are inputs rather than baked
-       into the weights. This is what lets the model handle heterogeneous systems
-       (the shared p-only / distance-only nets of the separable model cannot
-       represent p_i^2/(2 m_i) with different m_i, nor different k / rest length).
+       The node and edge functions are shared across the graph, and the
+       parameters that distinguish one node or spring from another are inputs,
+       not part of the weights. The same model can therefore represent systems
+       with different masses, spring constants and rest lengths.
 
-    2. Per-element "decode-then-sum" readout (extensive energy).
+    2. The energy is decoded per element and then summed.
          H = Σ_i node_readout(v_i)  +  Σ_e edge_readout(e_e)
-       instead of summing latents first and pushing the aggregate through a global
-       MLP. Because H is a plain sum of per-element scalar energies, it is
-       extensive: adding nodes just adds more terms of the same magnitude, so the
-       model transfers across system sizes. (Summing latents and then applying a
-       nonlinear MLP is size-sensitive — the aggregate grows with the number of
-       nodes and lands out of distribution at a different size.)
+       H is a plain sum of per-node and per-edge energies, so adding nodes or
+       edges adds more terms of the same kind. This is what lets the model be
+       applied to lattices of other sizes and geometries than it was trained on.
 
-    Translation invariance: the node encoder sees only momenta (not absolute
-    position); position enters solely through the relative vectors Δq in the edge
-    encoder. Non-separability and multi-hop coupling are reintroduced by the
-    processor (edge updates mix momentum-derived node latents with position-derived
-    edge latents), so with ``n_passes >= 1`` H is genuinely non-separable while
-    remaining translation-invariant.
+    Translation invariance: the node encoder sees only momenta and masses, and
+    positions enter only through the relative vectors Δq_ij in the edge encoder.
+    Shifting all nodes by the same vector therefore leaves H unchanged, which
+    implies conservation of the total linear momentum.
 
-    Special case: ``n_passes = 0`` reduces this to a featurized separable model
-    (a per-node energy of [p, m] plus a per-edge energy of [Δq, ‖Δq‖, k, l0]),
-    which is the natural, easy-to-train baseline to validate the featurization on
-    before turning on message passing.
+    Message passing: with ``n_passes = 0`` the model is separable, a per-node
+    energy of [p, m] plus a per-edge energy of [Δq, ‖Δq‖, k, l0]. This is the
+    setting used for the lattice experiments in the paper, where the true
+    Hamiltonian is separable. With ``n_passes >= 1`` the processor mixes the
+    node and edge latents, so H can depend on positions and momenta jointly.
 
     Pipeline
     --------
     ENCODE (once):
         v_i  = node_encoder([p_i, m_i])
         e_ij = edge_encoder([Δq_ij, ‖Δq_ij‖, k_ij, l0_ij])
-    PROCESS (n_passes rounds of a GN block, shared weights, residual):
+    PROCESS (n_passes rounds, shared weights, residual updates):
         e_ij ← e_ij + edge_net([e_ij, v_i, v_j])
-        ē_i  = Σ_{j→i} e_ji                          (sum; energy is extensive)
+        ē_i  = Σ_{j→i} e_ji
         v_i  ← v_i  + node_net([v_i, ē_i])
-    DECODE (per element, then sum → extensive, size-transferable):
+    DECODE (per element, then sum):
         H = Σ_i node_readout(v_i) + Σ_e edge_readout(e_e)
 
     Each undirected edge in the input edge list generates directed edges in both
     directions internally (for message passing). The per-edge energy is read out
-    once per *undirected* edge, by symmetrically combining the two directed edge
+    once per undirected edge, by symmetrically combining the two directed edge
     latents, so each spring contributes exactly one energy term regardless of
     orientation.
 
@@ -65,11 +62,10 @@ class GraphHNNGeneralTransferable(eqx.Module):
     -----
     * softplus (not ReLU) everywhere: the dynamics come from differentiating H, and
       ReLU's zero second derivative destroys the gradients of the learned field.
-    * The readout output layers are linear (default), so H is unconstrained and may
-      be negative — as it should be (potentials can be negative).
-    * Keep the input features roughly O(1) (or normalise upstream): masses, spring
-      constants, rest lengths, distances and momenta in the current configs are
-      already O(1), so no built-in normalisation is applied here.
+    * The readout output layers are linear, so H is unconstrained and may be
+      negative.
+    * The input features are not normalised here. Masses, spring constants, rest
+      lengths, distances and momenta are of order 1 in the current configs.
     """
 
     node_encoder: eqx.nn.MLP   # [p_i, m_i]                 → v_i  ∈ ℝ^hidden_dim

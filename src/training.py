@@ -24,8 +24,7 @@ def angle_aware_mse(predicted, target, angle_col_mask=None, weights=None, col_sc
     ``angle_col_mask`` is a boolean (n_obs,) array, True for the columns that are
     angles. Those columns' residual is wrapped onto (-pi, pi] before squaring; every
     other column (momenta, and — when the mask is None — all columns) uses the plain
-    residual. With ``angle_col_mask=None`` this is exactly ``mse``, so callers that
-    pass nothing (the mass-spring chain/grid) are unaffected.
+    residual. With ``angle_col_mask=None`` this is exactly ``mse``.
 
     ``weights`` is an optional (n_obs,) array of per-column weights (see
     ``_observed_column_weights``). When given, the reduction is a WEIGHTED mean over
@@ -147,15 +146,10 @@ def mass_indices_to_state_indices(mass_indices, n_nodes, dim):
         positions: m*dim + k                    for k in 0..dim-1
         momenta:   n_nodes*dim + m*dim + k      for k in 0..dim-1
 
-    Example (chain: dim=1, n_nodes=5, mass_indices=[0, 2, 4]):
-        -> [0, 2, 4, 5, 7, 9]     (q0,q2,q4, p0,p2,p4)
-    Example (grid:  dim=2, n_nodes=6, mass_indices=[0, 2]):
-        -> [0, 1, 4, 5, 12, 13, 16, 17]
-
     Args:
         mass_indices: iterable of mass indices to observe (e.g. [0, 2, 4]).
         n_nodes:     total number of masses in the system.
-        dim:          spatial dimension per mass (1 for chain, 2 for grid/ring).
+        dim:          spatial dimension per mass.
 
     Returns:
         jnp.ndarray of sorted flat state indices (dtype int), observing both
@@ -347,7 +341,7 @@ def train(
 
     # Which columns of the observed block are ANGLES (periodic). When angle_indices
     # is given (the pendulum), those columns' loss residual is wrapped onto (-pi, pi]
-    # so a swing past +-pi is not miscounted as a huge error. None (chain/grid) ->
+    # so a swing past +-pi is not miscounted as a huge error. None ->
     # the loss is the plain MSE, unchanged.
     angle_col_mask = None
     if angle_indices is not None:
@@ -1099,7 +1093,7 @@ def train_curriculum_buckets(
 
         # Per-bucket angle-column mask (True where an observed column is an angle),
         # for buckets that declare an "angle_idx" (the pendulum). Buckets without it
-        # (chain/grid) get None -> plain MSE, unchanged.
+        # get None -> plain MSE, unchanged.
         bucket_angle_masks = [
             (jnp.isin(jnp.asarray(b["obs_idx"]), jnp.asarray(b["angle_idx"]))
              if b.get("angle_idx") is not None else None)

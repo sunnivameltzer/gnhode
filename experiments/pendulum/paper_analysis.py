@@ -213,7 +213,7 @@ def _checkpoint_skeleton(model_like):
 
 
 def load_run(run_dir, label=""):
-    """Load a pendulum run (config + checkpoint) with the same rules as visualize_results.ipynb."""
+    """Load a pendulum run (config + checkpoint)."""
     run_dir = Path(run_dir)
     cfg = OmegaConf.load(run_dir / ".hydra" / "config.yaml")
     model_name = cfg.model.name

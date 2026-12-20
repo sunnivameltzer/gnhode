@@ -53,7 +53,6 @@ PENDULUM_MODELS = (
     "graph_hnn_pendulum",      # the method: graph Hamiltonian (scalar H, symplectic field)
     "graph_ode_pendulum",      # baseline: same network, per-node vector-field readout (no H)
     "gcde",                    # baseline: graph-convolutional neural ODE (Poli et al. 2019)
-    "nhode",                   # baseline: NHODE (MLP Hamiltonian on the flat state; single size only)
 )
 
 

@@ -119,8 +119,6 @@ def select_observed_masses(key: jax.Array, n: int, hide_fraction: float, keep_en
 # Initial-condition samplers live with their experiment, not here:
 #   sample_initial_conditions_pendulum -> experiments/pendulum/sample_ic.py
 #   sample_initial_conditions_lattice  -> experiments/mass_spring_lattice/sample_ic.py
-# (chain / grid samplers: experiments/_archive). This module keeps only the
-# system-agnostic helpers (split, per-node parameters, observed set, windows).
 
 
 def extract_random_windows(key, ys, window_steps, n_windows_per_traj=1,
