@@ -1,31 +1,31 @@
 # Working with the GNHODE code
 
-This repository trains graph neural Hamiltonian ODEs (GNHODE) and two baselines (GNODE, GCDE) on partially observed physical systems, and reproduces the experiments of the accompanying paper. Models are trained with `experiments/<experiment>/train.py`, configured through Hydra files in `configs/`, and evaluated in the `paper_figures` notebooks.
+This repository trains graph neural Hamiltonian ODEs (GNHODE) and two baselines (GNODE, GCDE) on partially observed physical systems, and reproduces the experiments of the accompanying paper. Models are trained with `experiments/<experiment>/train.py`, configured through Hydra files in `configs/`, and evaluated in the `paper_figures` notebooks, which use the functions in `experiments/<experiment>/paper_analysis.py`.
 
 The current code covers two families of systems: nonlinear mass–spring lattices in two and three dimensions, and planar $n$-pendulums. The graph (which nodes are connected) and all physical parameters (masses, spring constants, rod lengths) are assumed known, also for the hidden nodes; only the states of the hidden nodes are unobserved. These assumptions can be extended deliberately, with corresponding changes to the implementation and documentation.
 
 ## Start with your task
 
 - For installation and basic use, see the [README](README.md).
-- For the scientific context, model definitions and experiments, read the paper <!-- TODO: link -->.
+- For the scientific context, model definitions and experiments, read the paper, "Learning Hamiltonian dynamics on graphs with unobserved nodes".
 - Before changing the loss, the normalisation or the curriculum, read `src/training.py`; before changing how hidden initial states are inferred, read `src/models/ic_encoder.py` and the experiment's own encoder file.
-- For complete examples from trained models to figures, use the `paper_figures` notebooks in the two experiment folders.
-- `experiments/pendulum/hidden_coordinate_offsets_notes.md` and `seed_screening_notes.md` explain why hidden coordinates are not unique and how seeds were screened. <!-- TODO: keep these notes in the public repository, or move their content to the paper only? -->
+- For complete examples from trained models to figures and tables, use the `paper_figures` notebooks in the two experiment folders. The functions they call, such as `load_run` and `evaluate_many`, are in `experiments/<experiment>/paper_analysis.py`.
+- The paper explains why hidden coordinates are not unique (the section on identifiability) and how model seeds were screened for the varying-size pendulum (the appendix on seed screening).
 
 ## Find the implementation
 
 | Change | Starting point | How to check |
 |---|---|---|
-| True system: Hamiltonian, vector field, parameters | `experiments/<experiment>/vector_fields.py`, `systemparams.py` | Energy of the true trajectories is constant in the notebook's energy panel |
-| Initial conditions and training data | `experiments/<experiment>/sample_ic.py`, `src/sampling.py`, `configs/data/` | `pa.check_data_configs` in the notebooks compares the data settings of the runs |
-| Lattice geometries and hidden-node selection | `experiments/mass_spring_lattice/geometry.py` | Geometry gallery in `paper_figures_2d.ipynb` / `_3d.ipynb` |
-| Model architecture | `src/models/` (one model per file), `configs/model/` | Train a short run and compare with an existing run in a notebook |
-| Initial-condition GNN and priors | `src/models/ic_encoder.py`, `lattice_ic_encoder.py`, `pendulum_ic_encoder.py`, `experiments/mass_spring_lattice/priors.py` | Hidden-state scatter and trajectory figures in the notebooks |
+| True system: Hamiltonian, vector field, parameters | `experiments/<experiment>/vector_fields.py`, `experiments/<experiment>/systemparams.py` | `true_hamiltonian` is constant along trajectories of `true_vector_field` |
+| Initial conditions and training data | `experiments/<experiment>/sample_ic.py`, `src/sampling.py`, `configs/data/` | `check_data_configs` in `experiments/pendulum/paper_analysis.py` compares the data settings of runs |
+| Lattice geometries and hidden-node selection | `experiments/mass_spring_lattice/geometry.py` | Geometry gallery in `experiments/mass_spring_lattice/paper_figures_2d.ipynb` and `paper_figures_3d.ipynb` |
+| Model architecture | `src/models/` (one model per file), `configs/model/` | Train a short run and compare it with an existing run in a `paper_figures` notebook |
+| Initial-condition GNN and priors | `src/models/ic_encoder.py`, `src/models/lattice_ic_encoder.py`, `src/models/pendulum_ic_encoder.py`, `experiments/mass_spring_lattice/priors.py` | Hidden-state scatter and trajectory figures in `experiments/pendulum/paper_figures.ipynb` |
 | Loss, curriculum, optimiser, varying system sizes | `src/training.py`, `configs/training/` | Training log (`train.log`) and saved loss curves of a run |
 | Numerical integration | `src/integration.py` | Solver-tolerance table in `experiments/pendulum/paper_figures.ipynb` |
-| Saving and loading models | `src/io.py`, `src/utils.py` (`build_model`) | Notebooks load every run with `load_run` |
-| Evaluation, figures and tables | `experiments/<experiment>/paper_analysis.py` | Rerun the notebook; rollouts are cached, figures are redrawn |
-| Seed screening | `experiments/pendulum/seed_screening.py`, `scripts/slurm/screening.slurm` | `seed_screening.ipynb` |
+| Saving and loading models | `src/io.py`, `src/utils.py` (`build_model`) | The notebooks load every run with `load_run` |
+| Evaluation, figures and tables | `experiments/<experiment>/paper_analysis.py` | Rerun the notebook; rollouts are cached, figures and tables are recomputed |
+| Seed screening | `experiments/pendulum/seed_screening.py` | `experiments/pendulum/seed_screening.ipynb`, on runs trained for the first curriculum stage only (`+training.stop_after_stage=1`) |
 
 There is no automated test suite. Changes are checked by training a short run and comparing it with an existing run in the notebooks.
 
@@ -54,12 +54,14 @@ The following are not existing configuration options and need changes to the mod
 
 ## Check a change
 
-Use a Python <!-- TODO: version --> environment with the packages in `requirements.txt`. From the repository root, a short training run is the quickest check that a change works end to end:
+Use a Python ≥ 3.9.6 environment with the packages in `requirements.txt`. From the repository root, a short training run is the quickest check that a change works end to end:
 
 ```
-python experiments/pendulum/train.py data=pendulum model=graph_hnn_pendulum training=default training.use_encoder=true +model_seed=0 <!-- TODO: an override for a short run, e.g. few epochs -->
+python experiments/pendulum/train.py data=pendulum model=graph_hnn_pendulum training=default training.use_encoder=true +model_seed=0 "training.epochs=[1,1,1]"
 ```
+
+`training.epochs` gives the number of epochs per curriculum stage, so this trains for one epoch in each of the three stages.
 
 Then load the run in the experiment's `paper_figures` notebook and compare its error and energy curves with an existing run of the same method.
 
-Keep changes focused. `src/` and `configs/training/` are shared by all experiments, so a change there must be checked on both the lattice and the pendulum. Keep one class per file. Keep trained models, cached rollouts and figures out of commits (see `.gitignore`); the models used in the paper are archived separately.
+Keep changes focused. `src/` and `configs/training/` are shared by all experiments, so a change there must be checked on both the lattice and the pendulum. Keep one class per file. Keep trained models, cached rollouts and figures out of commits (see `.gitignore`); the models used in the paper are archived on Zenodo ([10.5281/zenodo.25481439](https://doi.org/10.5281/zenodo.25481439)).

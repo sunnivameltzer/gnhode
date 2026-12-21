@@ -1,6 +1,6 @@
 # GNHODE: Graph Neural Hamiltonian Ordinary Differential Equations
 
-This repository contains the code for the paper "Graph neural Hamiltonian ordinary differential equations". The code is structured as a collection of experiment scripts with a shared training and model library, rather than a general-purpose package. It is intended to support reproducibility of the results reported in the paper.
+This repository contains the code for the paper "Learning Hamiltonian dynamics on graphs with unobserved nodes". The code is structured as a collection of experiment scripts with a shared training and model library, rather than a general-purpose package. It is intended to support reproducibility of the results reported in the paper.
 
 ---
 
@@ -11,13 +11,11 @@ gnhode/
 ├── src/            # Shared code: models, training loop, integration, saving/loading
 ├── configs/        # Hydra configuration files (data, model, training)
 ├── experiments/    # One subdirectory per system: mass_spring_lattice, pendulum
-├── scripts/slurm/  # Slurm scripts for the training runs
+├── scripts/        # Example Slurm script
 ├── AGENTS.md       # Guide for extending the code
 ├── requirements.txt
 └── README.md
 ```
-
-<!-- TODO: replace "gnhode/" with the name of the GitHub repository. -->
 
 ---
 
@@ -54,20 +52,20 @@ The configuration files specify training hyperparameters, model architecture and
 
 ### Running on a cluster (Slurm)
 
-The paper uses ten model seeds per method, trained as a Slurm array with `scripts/slurm/production.slurm`. Change the conda path and environment name in the script before submitting:
+An example Slurm submission script is provided in [scripts/slurm_example.slurm](scripts/slurm_example.slurm). Change the `PROJECT_ROOT` and `CONDA_ENV` variables, and create a folder for the Slurm output files before submitting:
 
 ```bash
 mkdir -p logs
-EXP=pendulum DATA=pendulum METHOD=nhgode_learned_ic sbatch scripts/slurm/production.slurm model=graph_hnn_pendulum training=default
+EXP=pendulum DATA=pendulum sbatch scripts/slurm_example.slurm model=graph_hnn_pendulum training=default training.use_encoder=true +model_seed=0
 ```
 
-The header of the script describes the options. `scripts/slurm/screening.slurm` runs the seed screening for the varying-size pendulum experiment.
+`EXP` is the experiment folder and `DATA` the data config, and the options after the script name are passed on to `train.py`. The header of the script has more examples.
 
 ---
 
 ## Reproducing paper results
 
-The trained models are evaluated in one notebook per experiment, which produces the figures and tables of the paper:
+The trained models are evaluated in one notebook per experiment, which produces the figures and tables of the paper. The evaluation and plotting functions are in `experiments/<system>/paper_analysis.py`, and the seed screening is implemented in `experiments/pendulum/seed_screening.py`.
 
 | Experiment | Notebook |
 |---|---|
@@ -76,7 +74,18 @@ The trained models are evaluated in one notebook per experiment, which produces 
 | Triple pendulum and varying-size pendulum | `experiments/pendulum/paper_figures.ipynb` |
 | Seed screening (varying-size pendulum) | `experiments/pendulum/seed_screening.ipynb` |
 
-<!-- TODO: add the exact training commands (Hydra overrides) for each experiment and method, here or in experiments/README.md. -->
+The trained models used for the results in the paper are archived on Zenodo: [10.5281/zenodo.25481439](https://doi.org/10.5281/zenodo.25481439). Download the archive with the trained models and unpack it in the repository root. The models are then placed in the folders the notebooks read them from, with one subfolder per method and model seed (`<method>/seed_<k>/`):
+
+| Models | Folder |
+|---|---|
+| Mass–spring lattice, 2D | `experiments/mass_spring_lattice/outputs/2d/final_models/` |
+| Mass–spring lattice, 3D | `experiments/mass_spring_lattice/outputs/3d/final_models/` |
+| Triple pendulum | `experiments/pendulum/outputs/triple/final_models/` |
+| Varying-size pendulum, true initial conditions | `experiments/pendulum/outputs/sizes/final_models/` |
+| Varying-size pendulum, learned initial conditions | `experiments/pendulum/outputs/sizes_screened/final_models/` |
+| Seed screening, models after the first curriculum stage | `experiments/pendulum/outputs/sizes_screened/stage1/` |
+
+The notebooks cache the model rollouts in the `outputs/` folders, so later runs only recompute the figures and tables.
 
 ---
 
@@ -99,15 +108,15 @@ Each model is trained in two variants, set by `training.use_encoder`:
 
 ## Data, checkpoints, and saved outputs
 
-Training data is generated at runtime; no external datasets are required. The data is fixed by `seed` in `configs/config.yaml`, while `model_seed` sets the model initialisation. The trained model, losses, training log and the full configuration of each run are written to the run directory (`outputs/<date>/<time>_<model>_<data>/` by default, or the directory set by the Slurm script).
+Training data is generated at runtime; no external datasets are required. The data is fixed by `seed` in `configs/config.yaml`, while `model_seed` sets the model initialisation. The trained model, losses, training log and the full configuration of each run are written to the run directory (`outputs/<date>/<time>_<model>_<data>/` by default, or the directory given with `hydra.run.dir=<path>`).
 
-<!-- TODO: link to the Zenodo archive with the trained models used in the paper. -->
+The trained models used for the results in the paper, together with the version of the code used for the paper, are archived on Zenodo: [10.5281/zenodo.25481439](https://doi.org/10.5281/zenodo.25481439).
 
 ---
 
 ## Hardware
 
-- All training jobs were run on a single GPU. The full set of experiments requires significant compute and is intended to be distributed across cluster nodes using the provided Slurm scripts.
+- All training jobs were run on a single GPU. The full set of experiments requires significant compute and is intended to be distributed across cluster nodes using the provided Slurm script as a template.
 - CPU-only training is supported but will be substantially slower for the larger experiments.
 
 ---
